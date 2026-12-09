@@ -13,8 +13,7 @@ The installer asks for a license key, downloads SEB 3.7.2 from the official
 release, patches and ad-hoc signs it, installs `Safe Exam Browser (Patched).app`
 and the `nSEA` opener, then asks once for your Agnes API key.
 
-Requirements: macOS 12+, Xcode command line tools (`xcode-select --install`),
-python3.
+Requirements: macOS 12+, Xcode command line tools (`xcode-select --install`).
 
 ## Use
 
@@ -36,8 +35,7 @@ payload/
   SEBFDA.dylib        Full Disk Access gate
   SEBTCC.dylib        TCC gate
   SEBKeyEmu.dylib     key emulation
-  nSEA.app            "Open With" opener
-  nsea.py sebkeys.py  config/key engine
+  nSEA.app            "Open With" opener (native, no python)
   entitlements.plist
 ```
 

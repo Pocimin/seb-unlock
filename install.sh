@@ -5,8 +5,8 @@
 #
 # Downloads Safe Exam Browser 3.7.2, patches it (no restrictions, key
 # emulation, AI auto-answer), signs it ad-hoc and installs it together with
-# the nSEA opener. Requires macOS 12+, python3 and Xcode command line tools
-# (for /usr/bin/python3 and the built-in tools).
+# the nSEA opener. Requires macOS 12+ and Xcode command line tools
+# (codesign, perl, openssl and the other built-in tools).
 set -euo pipefail
 
 REPO="Pocimin/seb-unlock"
@@ -47,9 +47,12 @@ ask() { # ask <prompt> <var> [secret]
 }
 
 b64url() {
-    python3 -c 'import base64,sys
-s=sys.argv[1]
-sys.stdout.buffer.write(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))' "$1"
+    local s="$1" pad=""
+    case $(( ${#s} % 4 )) in
+        2) pad="==" ;;
+        3) pad="=" ;;
+    esac
+    printf '%s%s' "$s" "$pad" | tr '_-' '/+' | openssl base64 -d -A
 }
 
 verify_license() {
@@ -64,23 +67,23 @@ verify_license() {
     if ! openssl dgst -sha256 -verify "$td/pub.pem" -signature "$td/sig" "$td/payload" >/dev/null 2>&1; then
         rm -rf "$td"; return 1
     fi
-    if ! python3 - "$td/payload" <<'PY'
-import datetime, json, sys
-d = json.load(open(sys.argv[1]))
-exp = d.get("exp") or ""
-if exp and datetime.date.fromisoformat(exp) < datetime.date.today():
-    print("license expired on " + exp, file=sys.stderr)
-    sys.exit(1)
-print("license ok: %s (%s, expires %s)" % (d.get("id", "?"), d.get("tier", "?"), exp or "never"))
-PY
-    then rm -rf "$td"; return 1; fi
+    local lic_id exp exp_epoch
+    lic_id="$(sed -nE 's/.*"id":"([^"]*)".*/\1/p' "$td/payload" | head -1)"
+    exp="$(sed -nE 's/.*"exp":"([0-9]{4}-[0-9]{2}-[0-9]{2})".*/\1/p' "$td/payload" | head -1)"
+    if [ -n "$exp" ]; then
+        exp_epoch="$(date -j -f "%Y-%m-%d %H:%M:%S" "$exp 23:59:59" +%s 2>/dev/null || date -d "$exp 23:59:59" +%s 2>/dev/null || echo 0)"
+        if [ "${exp_epoch:-0}" -gt 0 ] && [ "$(date +%s)" -gt "$exp_epoch" ]; then
+            warn "license expired on $exp"
+            rm -rf "$td"; return 1
+        fi
+    fi
+    say "license ok: ${lic_id:-?} (expires ${exp:-never})"
     rm -rf "$td"
     return 0
 }
 
 # ------------------------------------------------------------------ checks
 [ "$(uname -s)" = Darwin ] || die "macOS only."
-command -v python3 >/dev/null 2>&1 || die "python3 missing. Install the Xcode command line tools: xcode-select --install"
 command -v openssl >/dev/null 2>&1 || die "openssl missing."
 command -v codesign >/dev/null 2>&1 || die "codesign missing (Xcode command line tools)."
 
@@ -144,16 +147,7 @@ BIN="$DEST/Contents/MacOS/Safe Exam Browser"
 
 # ------------------------------------------------------------------ patch
 say "patching (__RESTRICT -> __XESTRICT)"
-python3 - "$BIN" <<'PY'
-import sys
-path = sys.argv[1]
-data = open(path, "rb").read()
-if b"__RESTRICT" in data:
-    open(path, "wb").write(data.replace(b"__RESTRICT", b"__XESTRICT"))
-    print("patched", path)
-else:
-    print("already patched")
-PY
+perl -0777 -pi -e 's/__RESTRICT/__XESTRICT/g' "$BIN"
 
 say "injecting libraries"
 mkdir -p "$DEST/Contents/Frameworks"
