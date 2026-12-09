@@ -1,0 +1,78 @@
+#!/bin/bash
+# nSEA opener - "Open With" handler for .seb configs.
+#
+# Turns the ORIGINAL exam config into a permissive config, writes the
+# emulated keys for SEBKeyEmu and starts the KeyEmu build of SEB.
+set -u
+
+CFG="${1:-}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+RES="$(cd "$HERE/../Resources" && pwd)"
+KEYDIR="$HOME/Library/Application Support/SEBKeyEmu"
+KEYS="$KEYDIR/keys.json"
+STAGE="$HOME/Library/Application Support/SEBPatched/autoload.seb"
+LOG="/tmp/nsea-open.log"
+SEB_APP="${NSEA_SEB_APP:-/Applications/Safe Exam Browser 3.7.2 (KeyEmu).app}"
+
+say() { /usr/bin/osascript -e "display dialog \"$1\" buttons {\"OK\"} default button 1 with title \"nSEA\"" >/dev/null 2>&1; }
+
+# Pick a python that has the scripts' dependencies.
+PY=""
+for cand in "${NSEA_PYTHON:-}" "/Users/mac/Documents/Default Project/nSEA/.venv/bin/python3" "$(command -v python3 2>/dev/null)" /usr/bin/python3; do
+  if [ -n "$cand" ] && [ -x "$cand" ]; then PY="$cand"; break; fi
+done
+
+# Find a SEB build that loads SEBKeyEmu if the default is missing.
+if [ ! -d "$SEB_APP" ]; then
+  for app in /Applications/*.app; do
+    if /usr/libexec/PlistBuddy -c "Print :LSEnvironment:DYLD_INSERT_LIBRARIES" "$app/Contents/Info.plist" 2>/dev/null | grep -q SEBKeyEmu; then
+      SEB_APP="$app"; break
+    fi
+  done
+fi
+
+: > "$LOG"
+if [ -z "$CFG" ] || [ ! -f "$CFG" ]; then
+  say "Right-click an exam .seb config and choose Open With > nSEA."
+  exit 1
+fi
+if [ -z "$PY" ]; then
+  say "No python3 found."
+  exit 1
+fi
+if [ ! -d "$SEB_APP" ]; then
+  say "Safe Exam Browser (KeyEmu) not found. Install it first."
+  exit 1
+fi
+
+mkdir -p "$KEYDIR"
+
+run() {
+  "$PY" "$RES/nsea.py" "$CFG" "$@" --keys-out "$KEYS" --make-config "$TMPCFG" >>"$LOG" 2>&1
+}
+
+TMPCFG="$(mktemp -t nsea-open).seb"
+if ! run; then
+  # Most likely an encrypted config: ask for its password.
+  for attempt in 1 2 3; do
+    PW=$(/usr/bin/osascript \
+      -e 'display dialog "This config is password protected. Password:" default answer "" with hidden answer buttons {"Cancel", "OK"} default button 2 with title "nSEA"' \
+      -e 'text returned of result' 2>/dev/null) || exit 1
+    [ -z "$PW" ] && exit 1
+    if run --password "$PW"; then break; fi
+    [ "$attempt" = 3 ] && { say "Wrong password or unsupported config. See $LOG"; exit 1; }
+  done
+fi
+
+# SEB always loads the staged autoload config first, so put ours there.
+mkdir -p "$(dirname "$STAGE")"
+[ -f "$STAGE" ] && cp "$STAGE" "$STAGE.nsea.bak"
+cp "$TMPCFG" "$STAGE"
+
+pkill -9 -f "Safe Exam Browser" 2>/dev/null
+security delete-generic-password -s "org.safeexambrowser.SafeExamBrowser" >/dev/null 2>&1
+killall cfprefsd >/dev/null 2>&1
+rm -f /tmp/seb_keyemu.log
+sleep 1
+open -a "$SEB_APP"
+exit 0
