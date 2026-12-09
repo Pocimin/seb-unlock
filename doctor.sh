@@ -31,8 +31,12 @@ echo "--- key emulation log (/tmp/seb_keyemu.log)"
 tail -40 /tmp/seb_keyemu.log 2>/dev/null || echo "(none)"
 echo "--- patch log (/tmp/seb_status.log)"
 tail -120 /tmp/seb_status.log 2>/dev/null || echo "(none)"
+echo "--- interesting patch lines (whole log)"
+grep -hE "autoload|reset|corrupt|HMAC|error|fail|staged|direct store|skipped" /tmp/seb_status.log 2>/dev/null | tail -30 || echo "(none)"
 echo "--- latest SEB log"
 L=$(ls -t "$HOME/Library/Logs/Safe Exam Browser"/*.log 2>/dev/null | head -1)
 echo "file: $L"
 [ -n "$L" ] && tail -80 "$L" | cut -c1-200
+echo "--- interesting SEB log lines (whole file)"
+[ -n "$L" ] && grep -E "reset|corrupt|HMAC|Open MainBrowserWindow with start URL|storeNewSEB|Configuration|config file|autoload" "$L" | tail -40 | cut -c1-200
 echo "===== end ====="
