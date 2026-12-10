@@ -133,6 +133,11 @@ MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{prin
 SRC_APP="$(find "$MNT" -maxdepth 2 -name 'Safe Exam Browser.app' 2>/dev/null | head -1 || true)"
 [ -n "$SRC_APP" ] || { hdiutil detach "$MNT" >/dev/null; die "SEB.app not found in the disk image."; }
 
+mkdir -p "$SUPPORT/original"
+if [ ! -d "$SUPPORT/original/Safe Exam Browser.app" ]; then
+    cp -R "$SRC_APP" "$SUPPORT/original/Safe Exam Browser.app"
+fi
+
 say "installing to $DEST"
 pkill -9 -f "Contents/MacOS/Safe Exam Browser" 2>/dev/null || true
 sleep 1
@@ -173,6 +178,33 @@ codesign --verify --deep --strict "$DEST" >/dev/null 2>&1 || die "signature veri
 
 # ------------------------------------------------------------------ support files
 mkdir -p "$SUPPORT"
+if [ "${SEB_UNLOCK_SKIP_LICENSE:-0}" != 1 ] && [ -n "${LICENSE:-}" ]; then
+    printf '{"license":"%s","exp":"%s","id":"%s"}\n' \
+        "$LICENSE" \
+        "$(b64url "${LICENSE#NSEA1.}" | sed -nE 's/.*"exp":"([0-9]{4}-[0-9]{2}-[0-9]{2})".*/\1/p' | head -1)" \
+        "$(b64url "${LICENSE#NSEA1.}" | sed -nE 's/.*"id":"([^"]*)".*/\1/p' | head -1)" \
+        > "$SUPPORT/license.json"
+    if [ -f "$PAYLOAD/license-guard.sh" ]; then
+        cp "$PAYLOAD/license-guard.sh" "$SUPPORT/license-guard.sh"
+        chmod +x "$SUPPORT/license-guard.sh"
+        mkdir -p "$HOME/Library/LaunchAgents"
+        cat > "$HOME/Library/LaunchAgents/com.nsea.licenseguard.plist" <<AGENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.nsea.licenseguard</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string>
+    <string>$SUPPORT/license-guard.sh</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>12</integer></dict>
+</dict></plist>
+AGENT
+        launchctl unload "$HOME/Library/LaunchAgents/com.nsea.licenseguard.plist" 2>/dev/null || true
+        launchctl load "$HOME/Library/LaunchAgents/com.nsea.licenseguard.plist" 2>/dev/null || true
+    fi
+fi
 AGNES_FILE="$SUPPORT/agnes.key"
 if [ ! -s "$AGNES_FILE" ] && [ "${SEB_UNLOCK_SKIP_LICENSE:-0}" != 1 ]; then
     say "Agnes API key for the Shift+Z auto-answer (leave empty to skip)."
