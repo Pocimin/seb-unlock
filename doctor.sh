@@ -32,7 +32,7 @@ tail -40 /tmp/seb_keyemu.log 2>/dev/null || echo "(none)"
 echo "--- patch log (/tmp/seb_status.log)"
 tail -120 /tmp/seb_status.log 2>/dev/null || echo "(none)"
 echo "--- interesting patch lines (whole log)"
-grep -hE "autoload|reset|corrupt|HMAC|error|fail|staged|direct store|skipped" /tmp/seb_status.log 2>/dev/null | tail -30 || echo "(none)"
+grep -hE "autoload|reset|corrupt|HMAC|error|fail|staged|direct store|skipped|AI |hotkey" /tmp/seb_status.log 2>/dev/null | tail -30 || echo "(none)"
 echo "--- latest SEB log"
 L=$(ls -t "$HOME/Library/Logs/Safe Exam Browser"/*.log 2>/dev/null | head -1)
 echo "file: $L"
